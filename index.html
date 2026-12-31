@@ -98,7 +98,7 @@ button:hover{background:#0c3b6e}
 
 .strip{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x proximity;padding:0 max(20px,calc(50vw - 620px));scrollbar-color:var(--lane) transparent}
 .strip figure{flex:none;scroll-snap-align:center;width:min(300px,72vw)}
-.strip img{height:min(500px,120vw);object-fit:cover}
+.strip img{height:min(500px,120vw,82vh);object-fit:cover}
 .strip .wide{width:min(640px,86vw)}
 .strip figcaption{padding-bottom:14px}
 
@@ -183,11 +183,11 @@ input[type=range]::-moz-range-thumb{width:24px;height:38px;border-radius:5px;bac
   body{font-size:16px}
   .bar-name{display:none}.bar nav{gap:18px;width:100%}
   .title{inset:calc(var(--bar) + 1vh) 0 auto}
-  .title h1{white-space:normal;font-size:20.5vw;line-height:.84;width:min-content}
+  .title h1{white-space:normal;font-size:19vw;line-height:.84;width:min-content}
   .cap{bottom:calc(var(--url) + 20px);gap:8px}
   .cap .lead{font-size:17px}
   .now{font-size:16px;gap:16px}
-  #altChart{max-height:112px}
+  #altChart{max-height:92px}
   .tags div{font-size:13px}
   .enginegrid{grid-template-columns:minmax(0,1fr)}
   .enginegrid figure{max-width:320px}
@@ -198,6 +198,17 @@ input[type=range]::-moz-range-thumb{width:24px;height:38px;border-radius:5px;bac
   .spec th,.spec td{border:0!important;padding:0}
   .spec tbody th{grid-area:1/1}.spec td:nth-child(3){grid-area:1/2/3/3;align-self:center}
   .spec td:nth-child(2)::before{content:"Target: "}.spec td:nth-child(4){grid-column:1/-1}
+}
+/* Phones on their side: words on the left, picture on the right */
+@media(max-height:519px) and (orientation:landscape){
+  .stage .cap{width:auto;right:56%;gap:7px;font-size:15px;line-height:1.4}
+  .cap h2{font-size:22px}.cap .lead{font-size:17px}
+  #wrightbus .cap,#rocket .cap{top:calc(var(--bar) + 12px)}
+  #top .cap{bottom:auto;top:calc(var(--bar) + 12px)}
+  #top .cap-intro{top:calc(var(--bar) + 9vw + 14px)}
+  .title{inset:var(--bar) 0 auto}.title h1{font-size:9vw}
+  .alt{font-size:44px}.now{font-size:15px;gap:14px}#altChart{max-height:92px}
+  #bus{left:46%;width:54%;height:calc(100% - var(--bar) - var(--url,0px));overflow:hidden}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -4279,11 +4290,13 @@ const Site = (() => {
   const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const scenes = [];
+  // Height of the screen with the browser's address bar showing
+  const probe = document.createElement('div'); probe.style.cssText = 'position:absolute;visibility:hidden;width:1px;height:100vh;height:100svh'; document.body.append(probe);
 
   // Touch screens: a flick covers several screens, so a pinned scene moves one step per swipe instead.
   // RESTS lists where each scene stops. Every step takes STEP seconds to play, however hard the flick.
   const touch = matchMedia('(pointer: coarse)').matches, STEP = 2;
-  const RESTS = { top: [0, .17, .47, .86], wrightbus: [0, .21, .43, .68, .87, .925], rocket: [0, .25, .44, .66, .8, .97] };
+  const RESTS = { top: [0, .17, .47, .86], wrightbus: [0, .21, .435, .68, .85, .925], rocket: [0, .25, .44, .66, .8, .95] };
   if (touch) {
     document.documentElement.classList.add('touch');
     for (const id in RESTS) {
@@ -4297,7 +4310,7 @@ const Site = (() => {
     const place = () => {
       const tops = [];
       pins.forEach((el, i) => {
-        const view = el.querySelector('.stage').offsetHeight, from = el.offsetTop + el.offsetHeight - view, to = pins[i + 1] ? pins[i + 1].offsetTop : main.offsetHeight - view;
+        const view = el.querySelector('.stage').offsetHeight, from = el.offsetTop + el.offsetHeight - view, to = pins[i + 1] ? pins[i + 1].offsetTop : main.offsetHeight - probe.offsetHeight;
         for (let y = from + 24; y < to - 12; y += 24) tops.push(y);
         if (!pins[i + 1]) tops.push(to);
       });
@@ -4349,13 +4362,21 @@ const Site = (() => {
   }
   addEventListener('load', () => requestAnimationFrame(frame));
 
+  // Phones: work out the space a scene has left once its captions are placed, in CSS pixels.
+  // Upright, the picture shares the height with the text. On its side, text goes left and the picture right.
+  function layout(stage) {
+    const W = stage.offsetWidth, H = stage.offsetHeight, seen = Math.min(H, probe.offsetHeight), short = W > seen && seen < 520;
+    return { W, H, seen, short, tall: W / H < .85 && W < 760, compact: short || (W / H < .85 && W < 760), left: short ? W * .46 : 0,
+      caps: [...stage.querySelectorAll('[data-cap]')].map(c => [c.offsetTop, c.offsetTop + c.offsetHeight]) };
+  }
+
   // Size a canvas to its box. Returns true when it changed.
   function fit(c, max = 2) {
     const d = Math.min(devicePixelRatio || 1, max), w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d);
     if (c.width === w && c.height === h) return false;
     c.width = w; c.height = h; return true;
   }
-  return { clamp, lerp, ss, still, scene, captions, fit };
+  return { clamp, lerp, ss, still, scene, captions, fit, layout };
 })();
 
 if (matchMedia('(pointer: coarse)').matches) document.getElementById('readout').textContent = 'Tap a part to name it.';
@@ -4363,12 +4384,15 @@ if (matchMedia('(pointer: coarse)').matches) document.getElementById('readout').
 { // Top bar follows the section under it
   const bar = document.getElementById('bar'), links = [...bar.querySelectorAll('nav a')];
   const secs = [...document.querySelectorAll('section[data-bg]')];
+  let shown = '';
   const set = () => {
     let cur = secs[0], id = '';
     for (const s of secs) if (s.getBoundingClientRect().top <= 60) { cur = s; if (s.id) id = s.id; }
-    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) id = 'contact';
+    if (document.getElementById('contact').getBoundingClientRect().top < innerHeight * .45) id = 'contact';
     bar.dataset.bg = cur.dataset.bg;
     links.forEach(a => a.hash === '#' + id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
+    const on = links.find(a => a.hash === '#' + id), nav = links[0].parentElement;
+    if (shown !== id) { shown = id; nav.scrollTo({ left: on ? on.offsetLeft - links[0].offsetLeft : 0, behavior: 'smooth' }); }
   };
   addEventListener('scroll', set, { passive: true }); set();
 }
@@ -4590,12 +4614,26 @@ function Water(canvas, opts = {}) {
     const capBox = section.querySelectorAll('[data-cap]')[2];
     const cap = Site.captions(section, [0, .1, .26, .7]), v = new THREE.Vector3();
     let intro = Site.still ? 1 : 0, fired = false;
-    let W = 0, HH = 0, tallView = false;
+    let W = 0, HH = 0, tallView = false, lay = Site.layout(stage), tick = 0;
+
+    // Phones: the largest tilt and size that fit the gap each caption leaves
+    const TAGS = 42;
+    function slot(i) {
+      const { seen, short, caps, left } = lay, open = i === 2, bar = 52;
+      const titleEnd = title.offsetTop + title.offsetHeight;
+      let top = (i === 0 ? titleEnd - (short ? 6 : 14) : bar + 8), end = short ? seen - 8 : caps[i][0] - 8;
+      if (open) { top += TAGS + 6; end -= TAGS + 8; }
+      const w = W - left - 24, h = Math.max(60, end - top), len = open ? 17.2 : 10.9, fat = open ? 6 : 4.1; let best = [0, 0], most = 0; // upright phones: lean it if that costs little size, it fills the gap better
+      for (let r = 0; r <= (i === 3 ? .62 : 1.05); r += .05) { const s = Math.min(w / (len * Math.cos(r) + fat * Math.sin(r)), h / (len * Math.sin(r) + fat * Math.cos(r))); most = Math.max(most, s); if (short ? s > best[1] * 1.01 : s > most * .84) best = [r, s]; }
+      const [r, s] = best, size = i === 3 ? s * .9 : s, off = open ? .62 * size : 0; // px per unit
+      return [r, left + (W - left) / 2 + off * Math.cos(r) - (i === 3 ? W * .04 : 0), (top + end) / 2 - off * Math.sin(r), size];
+    }
 
     Site.scene(section, (p, dt, t) => {
       const box = Site.fit(canvas, 2); W = canvas.clientWidth; HH = canvas.clientHeight;
       if (box) { R.setViewport(0, 0, canvas.width, canvas.height); cam.aspect = W / HH; cam.updateProjectionMatrix(); leaders.setAttribute('viewBox', `0 0 ${W} ${HH}`); }
-      tallView = W / HH < .85;
+      if (box || tick++ % 30 === 0) lay = Site.layout(stage);
+      tallView = lay.compact;
       const now = cap(p);
 
       // Title: springs open on load, then squeezes shut like the elastic as you scroll
@@ -4610,12 +4648,14 @@ function Water(canvas, opts = {}) {
 
       let [, yaw, pitch, x, y, size] = pose(tallView ? tall : wide, p), vw = H * cam.aspect;
       const e = ss(.27, .4, p) * (1 - ss(.58, .7, p));
+      let fitted = null;
+      if (tallView) { const a = slot(0), b = slot(1), c = slot(2), d = slot(3), t1 = ss(0, .1, p), t2 = ss(.24, .36, p), t3 = ss(.6, .72, p); fitted = a.map((v, i) => lerp(lerp(lerp(v, b[i], t1), c[i], t2), d[i], t3)); }
       // opened up, it has to sit between the two rows of names
-      const mid = .5 - (118 + capBox.offsetTop - 62) / 2 / HH, roomy = (capBox.offsetTop - 180) / HH * H / 6.9; y = lerp(y, mid + .01, e);
-      let s = tallView ? size * Math.min(H * .72, vw * 1.5) / 10.85 : size * Math.min(vw, H * 2.05) / 10.85;
+      const mid = .5 - (118 + capBox.offsetTop - 62) / 2 / HH, roomy = (capBox.offsetTop - 180) / HH * H / 6.9; if (!tallView) y = lerp(y, mid + .01, e); else { x = fitted[1] / W - .5; y = .5 - fitted[2] / HH; }
+      let s = tallView ? fitted[3] * H / HH : size * Math.min(vw, H * 2.05) / 10.85;
       if (!tallView) s = lerp(s, Math.min(s, roomy), e);
       sx += (px - sx) * .06; sy += (py - sy) * .06;
-      const bob = Site.still ? 0 : Math.sin(t * .9), roll = tallView ? lerp(.98, .62, ss(.62, .72, p)) : .055 + bob * .008;
+      const bob = Site.still ? 0 : Math.sin(t * .9), roll = tallView ? fitted[0] + bob * .008 : .055 + bob * .008;
       root.scale.setScalar(s); root.position.set(x * vw + (tallView ? 0 : e * s * 1.45), y * H + bob * .05, 0);
       root.rotation.set(pitch + sy * .12, yaw + sx * .16, 0, 'ZXY'); root.rotation.z = roll;
 
@@ -4633,13 +4673,13 @@ function Water(canvas, opts = {}) {
       tagBox.style.opacity = leaders.style.opacity = show;
       if (show > 0) {
         root.updateMatrixWorld(true);
-        const phone = W < 760;
+        const phone = tallView, L0 = lay.left;
         for (const row of ['t', 'b']) {
           const list = tags.filter(g => g.o.row === row && (!phone || g.o.small));
-          const ty = row === 't' ? (phone ? 66 : 74) : capBox.offsetTop - (phone ? 48 : 56), pad = phone ? 20 : Math.max(20, W / 2 - 620), slot = (W - pad * 2) / list.length;
+          const ty = row === 't' ? (phone ? 62 : 74) : lay.short ? lay.seen - 44 : capBox.offsetTop - (phone ? 46 : 56), pad = phone ? 20 : Math.max(20, W / 2 - 620), step = (W - L0 - pad * 2) / list.length;
           list.forEach((g, i) => {
             v.set(...g.o.c).applyMatrix4(g.o.m.matrixWorld).project(cam);
-            const ax = (v.x + 1) / 2 * W, ay = (1 - v.y) / 2 * HH, lx = pad + slot * i, w = 34;
+            const ax = (v.x + 1) / 2 * W, ay = (1 - v.y) / 2 * HH, lx = L0 + pad + step * i, w = 34;
             g.el.style.opacity = 1; g.el.style.transform = `translate(${lx}px,${ty}px)`;
             const ey = row === 't' ? ty + w + 4 : ty - 6, my = row === 't' ? ey + 12 : ey - 12;
             g.path.setAttribute('d', `M${lx + 8} ${ey}V${my}L${ax.toFixed(1)} ${ay.toFixed(1)}`); g.dot.setAttribute('cx', ax); g.dot.setAttribute('cy', ay);
@@ -4651,8 +4691,8 @@ function Water(canvas, opts = {}) {
 
       const u = HH / H;
       water.draw(t, {
-        lane: .5 + y, slide: -p * 500,
-        shadow: { x: W / 2 + x * vw * u + 26, y: HH / 2 + y * H * u - HH * .13, half: 5 * s * u * Math.cos(yaw) * (1 + e * .4), r: 85, angle: roll, k: 1 - e * .5 }
+        lane: lay.short ? -1 : .5 + y, slide: -p * 500,
+        shadow: { x: W / 2 + x * vw * u + 26, y: HH / 2 + y * H * u - HH * .13, half: 5 * s * u * Math.cos(yaw) * (1 + e * .4), r: 85, angle: roll, k: (1 - e * .5) * (tallView ? .6 : 1) }
       });
       R.render(scene, cam);
     }, () => heat(null));
@@ -4704,16 +4744,21 @@ function Water(canvas, opts = {}) {
   const wide = shots([-185, 190, 620], [-150, 250, 580]), tall = shots([95, 225, 400], [100, 330, 380], [95, 205, 760], [345, 205, 760]);
   const cap = Site.captions(section, [0, .22, .48, .69]);
 
+  const stage = document.getElementById('busStage'); let lay = Site.layout(stage), tick = 0;
   Site.scene(section, p => {
     cap(p);
+    if (tick++ % 30 === 0) { // phones: the bus takes the space the longest caption leaves
+      lay = Site.layout(stage);
+      svg.style.height = lay.tall ? Math.min(lay.seen * .62, lay.seen - Math.max(...lay.caps.map(c => c[1])) - 10) + 'px' : '';
+    }
     at(chassis, 0, 0, 1);
     ribs.forEach((r, i) => r.style.strokeDashoffset = 1 - ss(.01 + i * .006, .08 + i * .006, p));
-    const l = ss(.1, .18, p), u = ss(.14, .22, p);
+    const l = ss(.1, .18, p), u = ss(.13, .2, p);
     at(skinL, (1 - l) * 1500, 0); at(skinU, (1 - u) * 1500, 0); at(front, (1 - u) * 1500, 0);
     wins.forEach(([g, j], i) => {
-      const s = .23 + i * .02, a = ss(s, s + .05, p), out = ss(s + .06, s + .09, p);
+      const s = .23 + i * .015, a = ss(s, s + .05, p), out = ss(.445, .475, p);
       g.setAttribute('transform', `translate(0 ${((1 - a) * -64).toFixed(1)})`); g.style.opacity = clamp(a * 5);
-      j.style.opacity = ss(s - .03, s, p) * (1 - out);
+      j.style.opacity = ss(s - .015, s, p) * (1 - out);
     });
     const d = ss(.6, .67, p); at(doorA, (1 - d) * -26, 0, ss(.5, .53, p)); at(doorB, (1 - d) * 26, 0, ss(.5, .53, p));
     const r = ss(.53, .59, p); reg.setAttribute('transform', `translate(206 ${(262 - (1 - r) * 150).toFixed(1)})`); reg.style.opacity = clamp(r * 4); needle.setAttribute('transform', `rotate(${lerp(-120, 60, ss(.6, .66, p))} 0 -16)`);
@@ -4728,7 +4773,7 @@ function Water(canvas, opts = {}) {
     const go = Math.pow(clamp((p - .925) / .075), 2) * 1500;
     whole.setAttribute('transform', `translate(${-go.toFixed(1)} 0)`); rims.forEach(e => e.setAttribute('transform', `rotate(${(-go / 50 * 57.3).toFixed(1)})`));
 
-    const views = innerWidth < 760 ? tall : wide;
+    const views = lay.compact ? tall : wide;
     let i = 0; while (i < views.length - 2 && p > views[i + 1][0]) i++;
     const a = views[i], b = views[i + 1], t = ss(a[0], b[0], p), [x, y, w] = a[1].map((v, n) => lerp(v, b[1][n], t));
     svg.setAttribute('viewBox', `${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${(w * 560 / 1200).toFixed(1)}`);
@@ -4809,9 +4854,21 @@ function Water(canvas, opts = {}) {
     chart.innerHTML = `<path d="M4 ${Y(2000)}H436" stroke="#fff" stroke-dasharray="3 5" opacity=".6"/><text x="436" y="${Y(2000) - 7}" text-anchor="end">Target 2,000 ft</text><path d="M4 128H436" stroke="#fff" opacity=".6"/>${[30, 60, 90, 120].map(s => `<text x="${X(s)}" y="146" text-anchor="middle">${s} s</text>`).join('')}<path d="${line(126)}" fill="none" stroke="#fff" stroke-width="2" opacity=".25"/><path id="done" fill="none" stroke="#ffd21c" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle id="dot" r="6" fill="#ffd21c"/>`;
     const done = chart.querySelector('#done'), dot = chart.querySelector('#dot'), out = ['alt', 'speed', 'clock', 'phase'].map(i => document.getElementById(i));
 
+    // Phones: [lean, centre x, centre y, pixels per unit] for the gap beside or under caption i
+    const stage = document.getElementById('rocketStage'); let lay = Site.layout(stage), tick = 0;
+    function slot(i) {
+      const { W, seen, short, caps, left } = lay, top = short ? 62 : caps[i][1] + 14, h = Math.max(80, seen - 14 - top), names = i === 1 ? 128 : i === 2 ? 110 : 0;
+      const w = W - left - 40 - names, cx = left + 20 + w / 2, cy = top + h / 2;
+      if (i === 3) return [0, left + (W - left) / 2, cy - h * .05, h / 13.4];
+      const long = i === 1 ? 14.8 : 11.6; let best = [0, 0];
+      for (let r = 0; r <= .95; r += .05) { const s = Math.min(w / (long * Math.sin(r) + .9), h / (long * Math.cos(r) + .9)); if (s > best[1] * 1.01) best = [r, s]; }
+      return [-best[0], cx, cy, best[1]];
+    }
+
     Site.scene(section, (p, dt, t) => {
+      if (tick++ % 30 === 0) lay = Site.layout(stage);
       if (Site.fit(canvas, 2)) { R.setViewport(0, 0, canvas.width, canvas.height); cam.aspect = canvas.clientWidth / canvas.clientHeight; cam.updateProjectionMatrix(); }
-      const W = canvas.clientWidth, HH = canvas.clientHeight, vw = H * cam.aspect, phone = W < 760, i = cap(p);
+      const W = canvas.clientWidth, HH = canvas.clientHeight, vw = H * cam.aspect, phone = lay.compact, i = cap(p);
       const open = ss(.13, .22, p) * (1 - ss(.29, .36, p)), q = clamp((p - .575) / .4), T = secs(q), speed = q > 0 ? read(VEL, T) : 0;
       const burn = q > 0 && T < 1.2 ? 1 - ss(1.05, 1.2, T) : 0, dep = ss(.56, .68, q);
       if (i === 3) {
@@ -4826,11 +4883,13 @@ function Water(canvas, opts = {}) {
       // stability: a gust knocks it, the fins bring it back
       const wob = ss(.36, .41, p) * (1 - ss(.48, .52, p));
       if (!Site.still) { kick -= dt; if (wob > .5 && kick < 0) { tv += (Math.random() < .5 ? -1 : 1) * 1.5; kick = 3.4; } tv += (-tilt * 26 - tv * 1.7) * dt; tilt += tv * dt; }
-      const up = ss(.49, .56, p), lean = (phone ? -.5 : -.72) * (1 - up); // lies across the screen, then stands up to launch
+      const up = ss(.49, .56, p); let fitted = null;
+      if (phone) { const a = slot(0), b = slot(1), c = slot(2), d = slot(3), t1 = ss(.13, .22, p), t2 = ss(.29, .36, p); fitted = a.map((v, i) => lerp(lerp(lerp(v, b[i], t1), c[i], t2), d[i], up)); }
+      const lean = phone ? fitted[0] : -.72 * (1 - up); // lies across the screen, then stands up to launch
       const room = Math.min(1, cam.aspect / 1.25); // keeps the diagonal on screen on tablets
-      const len = lerp(phone ? .66 : 1.1 * room, phone ? .42 : .8, up), s = H * lerp(len / L / (1 + open * .27), (phone ? .44 : .86) / 16.4, dep);
+      const len = lerp(1.1 * room, .8, up), s = phone ? fitted[3] * H / HH * lerp(1, 13.4 / 17.2, dep) : H * lerp(len / L / (1 + open * .27), .86 / 16.4, dep);
       pivot.scale.setScalar(s); rocket.position.y = CG;
-      const cx = phone ? lerp(-.1, 0, up) : lerp(.2 * clamp(cam.aspect - .2), .25, up), cy = phone ? lerp(-.17, -.24, up) : lerp(-.03, .015, up * (1 - dep)), half = (lerp(L / 2, 3.3, dep) - CG + open * -.12) * s, jolt = Site.still ? 0 : burn * .035;
+      const cx = phone ? fitted[1] / W - .5 : lerp(.2 * clamp(cam.aspect - .2), .25, up), cy = phone ? .5 - (fitted[2] + dep * lay.seen * .01) / HH : lerp(-.03, .015, up * (1 - dep)), half = (lerp(L / 2, 3.3, dep) - CG + open * -.12) * s, jolt = Site.still ? 0 : burn * .035;
       pivot.position.set(cx * vw - Math.sin(lean) * half + (Math.random() - .5) * jolt, cy * H + Math.cos(lean) * half + (Math.random() - .5) * jolt, 0);
       pivot.rotation.z = lean + tilt * wob + (Site.still ? 0 : dep * .07 * Math.sin(t * 1.1)); rocket.rotation.y = t * (Site.still ? 0 : .35);
       mg.material.opacity = mp.material.opacity = ss(.36, .41, p) * (1 - ss(.49, .52, p)); mg.visible = mp.visible = mg.material.opacity > 0;
@@ -4850,8 +4909,12 @@ function Water(canvas, opts = {}) {
         if (g.s) v.setFromMatrixPosition(g.s.matrixWorld);
         else { const names = { 'Nose cone': -.7, Fins: -10.9 }; v.set(0, names[g.t] !== undefined ? names[g.t] + g.o.gap * open : g.o.obj.position.y, 0).applyMatrix4(pivot.matrixWorld); v.x -= Math.sin(pivot.rotation.z) * CG * s; v.y += Math.cos(pivot.rotation.z) * CG * s; }
         v.project(cam); const off = (g.s ? .5 : g.t === 'Fins' ? .82 : .5) * s * HH / H;
-        g.el.style.transform = `translate(${((v.x + 1) / 2 * W + off).toFixed(1)}px,${((1 - v.y) / 2 * HH - (g.u ? 17 : 10)).toFixed(1)}px)`;
+g.x = (v.x + 1) / 2 * W + off; g.y = (1 - v.y) / 2 * HH - (g.u ? 17 : 10);
       }
+      // keep two-line names from touching, working up from the tail
+      let floor = Infinity;
+      for (const g of [...tagList].reverse()) { if (g.s || g.y === undefined) continue; g.y = Math.min(g.y, floor - 35); floor = g.y; }
+      for (const g of tagList) if (g.y !== undefined) g.el.style.transform = `translate(${g.x.toFixed(1)}px,${g.y.toFixed(1)}px)`;
       R.render(scene, cam);
     });
   }
