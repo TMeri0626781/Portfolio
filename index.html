@@ -52,10 +52,17 @@ button:hover{background:#0c3b6e}
 
 /* Pinned scenes: the section is tall, the stage sticks, scroll drives it. */
 .pin{height:calc(var(--len)*1vh);position:relative}
-.stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;isolation:isolate}
+.stage{--url:0px;position:sticky;top:0;height:100vh;overflow:hidden;isolation:isolate}
+/* Phone browsers hide their address bar as you scroll. The stage is sized for the bar hidden, and --url lifts things clear of it. */
+@supports(height:100svh){.stage{--url:calc(100lvh - 100svh);height:100lvh}}
+.touch{scroll-snap-type:y mandatory}
+.touch .pin{height:calc(100vh + var(--steps)*60vh)}
+.touch main{position:relative}
+.rest{position:absolute;left:0;top:calc(var(--i)*60vh + var(--bar));width:1px;height:1px;scroll-snap-align:start;scroll-snap-stop:always;pointer-events:none}
+.rest.free{scroll-snap-stop:normal}
 .fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 .fallback{position:absolute;inset:auto 0 22%;width:min(560px,90%);margin:auto;mix-blend-mode:multiply}
-.cap{position:absolute;z-index:4;left:max(20px,calc(50vw - 620px));bottom:clamp(24px,6vh,64px);width:min(500px,100% - 40px);display:grid;gap:12px;opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s}
+.cap{position:absolute;z-index:4;left:max(20px,calc(50vw - 620px));bottom:calc(var(--url) + clamp(24px,6vh,64px));width:min(500px,100% - 40px);display:grid;gap:12px;opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s}
 .cap.on{opacity:1;visibility:visible}
 .cap button{justify-self:start}
 
@@ -108,7 +115,7 @@ h2.big+.lead{margin-top:20px}
 /* Wrightbus */
 .yellow{background:var(--yellow)}
 #wrightbus .cap,#rocket .cap{bottom:auto;top:calc(var(--bar) + clamp(20px,6vh,64px))}
-#bus{position:absolute;left:0;right:0;bottom:0;width:100%;height:66%;overflow:visible}
+#bus{position:absolute;left:0;right:0;bottom:var(--url,0px);width:100%;height:66%;overflow:visible}
 .busdocs{padding:0 0 clamp(64px,9vw,120px)}
 .two{display:grid;grid-template-columns:minmax(0,1260fr) minmax(0,626fr);gap:clamp(16px,2.4vw,32px);align-items:start;padding-top:clamp(32px,5vw,64px)}
 .two figure:nth-child(2) img{aspect-ratio:626/832;object-fit:cover}
@@ -177,7 +184,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:38px;border-radius:5px;bac
   .bar-name{display:none}.bar nav{gap:18px;width:100%}
   .title{inset:calc(var(--bar) + 1vh) 0 auto}
   .title h1{white-space:normal;font-size:20.5vw;line-height:.84;width:min-content}
-  .cap{bottom:20px;gap:8px}
+  .cap{bottom:calc(var(--url) + 20px);gap:8px}
   .cap .lead{font-size:17px}
   .now{font-size:16px;gap:16px}
   #altChart{max-height:112px}
@@ -4273,10 +4280,39 @@ const Site = (() => {
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const scenes = [];
 
+  // Touch screens: a flick covers several screens, so a pinned scene moves one step per swipe instead.
+  // RESTS lists where each scene stops. Every step takes STEP seconds to play, however hard the flick.
+  const touch = matchMedia('(pointer: coarse)').matches, STEP = 2;
+  const RESTS = { top: [0, .17, .47, .86], wrightbus: [0, .21, .43, .68, .87, .925], rocket: [0, .25, .44, .66, .8, .97] };
+  if (touch) {
+    document.documentElement.classList.add('touch');
+    for (const id in RESTS) {
+      const el = document.getElementById(id); el.style.setProperty('--steps', RESTS[id].length - 1);
+      RESTS[id].forEach((_, i) => { const m = document.createElement('i'); m.className = 'rest'; m.style.setProperty('--i', i); el.append(m); });
+    }
+    // Between scenes the page scrolls freely: stops every 24px are too close together to feel.
+    // (Turning snapping off there instead would let a hard flick skip the next scene.)
+    const main = document.getElementById('main'), pins = Object.keys(RESTS).map(id => document.getElementById(id)), gap = document.createElement('div'); main.append(gap);
+    let drawn = '';
+    const place = () => {
+      const tops = [];
+      pins.forEach((el, i) => {
+        const view = el.querySelector('.stage').offsetHeight, from = el.offsetTop + el.offsetHeight - view, to = pins[i + 1] ? pins[i + 1].offsetTop : main.offsetHeight - view;
+        for (let y = from + 24; y < to - 12; y += 24) tops.push(y);
+        if (!pins[i + 1]) tops.push(to);
+      });
+      const key = tops.length + ' ' + tops[tops.length - 1]; if (key === drawn) return; drawn = key;
+      gap.innerHTML = tops.map(y => `<i class="rest free" style="top:${y + 52}px"></i>`).join('');
+    };
+    pins.concat(...document.querySelectorAll('main > section:not(.pin)')).forEach(el => new ResizeObserver(place).observe(el)); place();
+  }
+  // How far through the steps the page is scrolled, as scene progress
+  const stepped = (rests, t) => { const x = t * (rests.length - 1), i = Math.min(rests.length - 2, Math.floor(x)); return lerp(rests[i], rests[i + 1], x - i); };
+
   // A scene gets update(p, dt, t) while it is on screen. p is scroll progress, 0 to 1.
   function scene(el, update, onHide) {
-    const s = { el, update, onHide, on: false, p: null };
-    new IntersectionObserver(([e]) => { s.on = e.isIntersecting; if (!s.on && onHide) onHide(); }, { rootMargin: '80px' }).observe(el);
+    const s = { el, update, onHide, on: false, p: null, stage: el.querySelector('.stage'), rests: touch && RESTS[el.id] };
+    new IntersectionObserver(([e]) => { s.on = e.isIntersecting; if (!s.on) { s.p = null; if (onHide) onHide(); } }, { rootMargin: '80px' }).observe(el);
     scenes.push(s);
   }
   // Show one caption per stretch of scroll.
@@ -4294,9 +4330,19 @@ const Site = (() => {
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     for (const s of scenes) {
       if (!s.on) continue;
-      const r = s.el.getBoundingClientRect(), span = r.height - innerHeight;
-      const target = span > 40 ? clamp(-r.top / span) : clamp((innerHeight - r.top) / (innerHeight + r.height));
-      s.p = s.p === null || still ? target : Math.abs(target - s.p) > .5 ? target : lerp(s.p, target, 1 - Math.exp(-dt * 9));
+      const r = s.el.getBoundingClientRect(), span = s.stage ? r.height - s.stage.offsetHeight : 0;
+      let target = s.stage ? clamp(-r.top / span) : clamp((innerHeight - r.top) / (innerHeight + r.height));
+      if (s.rests) target = stepped(s.rests, target);
+      if (s.p === null || still || (!s.rests && Math.abs(target - s.p) > .5)) s.p = target;
+      else { 
+        const move = (target - s.p) * (1 - Math.exp(-dt * 9)); let most = 1;
+        if (s.rests) { // speed that plays this step in STEP seconds, quicker if the page is several steps ahead
+          const lo = Math.min(s.p, target), hi = Math.max(s.p, target), i = Math.max(0, s.rests.findLastIndex(r => r <= s.p + (target > s.p ? 1e-4 : -1e-4)));
+          const size = (s.rests[i + 1] ?? 1) - s.rests[i] || .2, ahead = Math.max(1, s.rests.filter(r => r > lo + .01 && r < hi - .01).length + 1);
+          most = size * ahead / STEP * dt;
+        }
+        s.p += clamp(move, -most, most);
+      }
       s.update(s.p, dt, now / 1000);
     }
     requestAnimationFrame(frame);
@@ -4311,6 +4357,8 @@ const Site = (() => {
   }
   return { clamp, lerp, ss, still, scene, captions, fit };
 })();
+
+if (matchMedia('(pointer: coarse)').matches) document.getElementById('readout').textContent = 'Tap a part to name it.';
 
 { // Top bar follows the section under it
   const bar = document.getElementById('bar'), links = [...bar.querySelectorAll('nav a')];
